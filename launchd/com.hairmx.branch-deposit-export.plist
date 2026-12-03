@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key><string>/Users/hairmx</string>
+		<key>PATH</key><string>/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key><string>com.hairmx.branch-deposit-export</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string><string>-lc</string>
+		<string>LOCK=/tmp/branch-deposit-export.lock; /usr/bin/shlock -p $$ -f "$LOCK" || exit 75; trap '/bin/rm -f "$LOCK"' EXIT; $HOME/.openclaw/scripts/branch-deposit-export.sh --skip-if-sent</string>
+	</array>
+	<key>RunAtLoad</key><false/>
+	<key>StandardErrorPath</key><string>/Users/hairmx/.openclaw/logs/cron/com.hairmx.branch-deposit-export.err.log</string>
+	<key>StandardOutPath</key><string>/Users/hairmx/.openclaw/logs/cron/com.hairmx.branch-deposit-export.log</string>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>0</integer></dict>
+		<dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>1</integer></dict>
+		<dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>2</integer></dict>
+		<dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>3</integer></dict>
+		<dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>4</integer></dict>
+		<dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>5</integer></dict>
+		<dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer><key>Weekday</key><integer>6</integer></dict>
+	</array>
+</dict>
+</plist>

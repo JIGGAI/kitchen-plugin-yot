@@ -18,7 +18,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 
-export type SentCheck = { sent: boolean; reason: string };
+export type SentCheck = { sent: boolean; reason: string; sentAt?: string | null };
 
 export function payoutAlreadySent(diagnosticsPath: string, expected: { date: string; groupId: string; recipient: string }): SentCheck {
   if (!existsSync(diagnosticsPath)) return { sent: false, reason: 'no diagnostics file for this date' };
@@ -35,5 +35,6 @@ export function payoutAlreadySent(diagnosticsPath: string, expected: { date: str
   if (diag.skipEmail !== false) return { sent: false, reason: 'last run skipped the email' };
   if (diag.disbursementsEmailStatus !== 'sent') return { sent: false, reason: `email status is ${String(diag.disbursementsEmailStatus)}` };
   if (diag.disbursementsRecipient !== expected.recipient) return { sent: false, reason: `last run emailed ${String(diag.disbursementsRecipient)}, not the group's recipient` };
-  return { sent: true, reason: `emailed ${expected.recipient} at ${String(diag.generatedAt)}` };
+  const sentAt = typeof diag.generatedAt === 'string' ? diag.generatedAt : null;
+  return { sent: true, reason: `emailed ${expected.recipient} at ${String(diag.generatedAt)}`, sentAt };
 }

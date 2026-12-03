@@ -26,7 +26,7 @@ function file(content: unknown): string {
 
 describe('payoutAlreadySent', () => {
   it('is true only for a completed real run that emailed the group recipient', () => {
-    expect(payoutAlreadySent(file(sentRun), expected).sent).toBe(true);
+    expect(payoutAlreadySent(file(sentRun), expected)).toMatchObject({ sent: true, sentAt: sentRun.generatedAt });
   });
 
   it('is false when the main run never wrote diagnostics (crashed, or never started)', () => {
