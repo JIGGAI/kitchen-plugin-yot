@@ -43,6 +43,7 @@ import { findRosterCollisions, type RosterCollision, type RosterEntry } from '..
 import { findRosterDuplicates, isLocationDrift, isSameShop, type LocationDriftRow, type RosterDuplicate } from '../src/disbursements/location-drift';
 import { buildDayNotices, formatNoticesBlock } from '../src/disbursements/operator-notices';
 import { payoutAlreadySent } from '../src/disbursements/already-sent';
+import { createPayoutStatusReporter } from '../src/disbursements/payout-runtime-status';
 
 type Args = {
   date: string;
@@ -405,13 +406,17 @@ async function fetchCashoutRows(args: Args): Promise<CashoutFetch> {
 // something transient (5xx, network) do we wait and go again. Any other
 // error, or the last transient one once the window is spent, surfaces
 // exactly as before: the script exits 1 and the 22:00 watchdog alerts.
-async function fetchCashoutRowsWithRetry(args: Args): Promise<CashoutFetch & { reportAttemptCount: number; reportRetryFailures: string[] }> {
+async function fetchCashoutRowsWithRetry(
+  args: Args,
+  onRetry?: (attempt: number, nextAttemptAt: number, error: Error) => void,
+): Promise<CashoutFetch & { reportAttemptCount: number; reportRetryFailures: string[] }> {
   const stamp = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { timeZone: NEW_YORK_TZ, hour: 'numeric', minute: '2-digit' });
   const { value, attempts, failures } = await retryTransient(() => fetchCashoutRows(args), {
     windowMs: args.reportRetryMinutes * 60_000,
     intervalMs: REPORT_RETRY_INTERVAL_MINUTES * 60_000,
     onRetry: ({ attempt, error, nextAttemptAt, deadline }) => {
       console.error(`[retry] ${stamp(Date.now())} ET report fetch attempt ${attempt} failed (${error.message.slice(0, 200)}) — next attempt at ${stamp(nextAttemptAt)} ET, giving up after ${stamp(deadline)} ET`);
+      onRetry?.(attempt, nextAttemptAt, error);
     },
   });
   return { ...value, reportAttemptCount: attempts, reportRetryFailures: failures };
@@ -1096,9 +1101,17 @@ async function writeDispursementsDailyTab(args: {
   }
 }
 
+let activeStatusReporter: ReturnType<typeof createPayoutStatusReporter> | null = null;
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   mkdirSync(args.outputDir, { recursive: true });
+  // Dry-runs, skip-email runs and redirected test sends must never overwrite
+  // the production delivery state shown on the dashboard.
+  const statusReporter = !args.dryRun && !args.skipEmail && !args.testRecipient
+    ? createPayoutStatusReporter(args.outputDir, args.group, args.date)
+    : null;
+  activeStatusReporter = statusReporter;
 
   if (args.skipIfSent) {
     const check = payoutAlreadySent(
@@ -1106,14 +1119,18 @@ async function main() {
       { date: args.date, groupId: args.group.id, recipient: args.group.emailTo },
     );
     if (check.sent) {
+      statusReporter?.alreadySent(check.sentAt);
       console.log(JSON.stringify({ ok: true, date: args.date, groupId: args.group.id, skipped: 'already-sent', detail: check.reason }));
       return;
     }
     console.error(`[catch-up] ${args.group.id} payout for ${args.date} has not been sent (${check.reason}) — running the export now`);
   }
 
-  const report = await fetchCashoutRowsWithRetry(args);
+  statusReporter?.start();
+  const report = await fetchCashoutRowsWithRetry(args, (attempt, nextAttemptAt, error) => statusReporter?.retry(attempt, nextAttemptAt, error));
+  statusReporter?.reportComplete(report.reportAttemptCount);
   console.error(`[report] mode=${report.reportMode} rows=${report.rows.length} locationCalls=${report.reportLocationCallCount} attempts=${report.reportAttemptCount}`);
+  statusReporter?.sheets();
   const masterRows = await loadCsvMasterRows(args.group.rosterSheetId, args.group.rosterTab, args.account);
   const garnishmentRules = args.group.garnishmentsEnabled
     ? await loadGarnishmentRules(args.garnishmentsSheetId, args.account)
@@ -1760,6 +1777,7 @@ Sourced from ${args.group.rosterTab} on the ${args.group.rosterSheetLabel} sheet
     const displayRecipients = Array.isArray(sendTo) ? sendTo.join(', ') : sendTo;
     console.error(`[${args.dryRun ? 'dry-run' : 'skip-email'}] would email ${disbursementsPath} to ${displayRecipients}: ${subject}`);
   } else {
+    statusReporter?.email();
     try {
       emailAttemptCount = await emailDisbursementsCsv(disbursementsPath, args.account, sendTo, subject, body);
       emailStatus = 'sent';
@@ -1814,6 +1832,10 @@ Sourced from ${args.group.rosterTab} on the ${args.group.rosterSheetLabel} sheet
     dispursementsTabStatus,
   } satisfies MatchDiagnostics, null, 2), 'utf8');
 
+  const runtimeSheetsStatus = dispursementsTabStatus === 'written' ? 'written' : dispursementsTabStatus === 'failed' ? 'failed' : 'skipped';
+  if (emailStatus === 'sent') statusReporter?.sent(runtimeSheetsStatus);
+  else statusReporter?.failed(`Payout email status was ${emailStatus}`, undefined, { sheetsStatus: runtimeSheetsStatus, emailStatus });
+
   console.log(JSON.stringify({
     ok: true,
     date: args.date,
@@ -1854,6 +1876,7 @@ Sourced from ${args.group.rosterTab} on the ${args.group.rosterSheetLabel} sheet
 }
 
 main().catch((error) => {
+  activeStatusReporter?.failed(error);
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/hairmx</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>com.hairmx.branch-deposit-reconciler-hmxgroup</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>-lc</string>
+		<string>LOCK=/tmp/branch-deposit-export-hmxgroup.lock; /usr/bin/shlock -p $$ -f "$LOCK" || exit 75; trap '/bin/rm -f "$LOCK"' EXIT; $HOME/kitchen-plugin-yot/scripts/payout-reconciler.sh --group=hmx-group</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>StandardErrorPath</key>
+	<string>/Users/hairmx/.openclaw/logs/cron/com.hairmx.branch-deposit-reconciler-hmxgroup.err.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/hairmx/.openclaw/logs/cron/com.hairmx.branch-deposit-reconciler-hmxgroup.log</string>
+</dict>
+</plist>

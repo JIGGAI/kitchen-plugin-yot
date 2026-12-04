@@ -101,6 +101,7 @@
     "sync:clients": "npx tsx scripts/sync-clients.ts",
     "sync:revenue-facts": "npx tsx scripts/sync-revenue-facts.ts",
     "export:branch-deposits": "npx tsx scripts/export-branch-deposits.ts",
+    "reconcile:payouts": "npx tsx scripts/payout-reconciler.ts",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

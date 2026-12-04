@@ -51,10 +51,39 @@ import { api, fmtNumber, formatDateTime, loadCacheMeta, renderCacheSummaryCards,
     totals: PayoutTotals;
     lastSyncedAt: string | null;
   };
+  type PayoutRuntimeGroup = {
+    groupId: string;
+    groupLabel: string;
+    targetDate: string | null;
+    phase: string;
+    phaseLabel: string;
+    attempt: number;
+    updatedAt: string | null;
+    nextRetryAt: string | null;
+    lastError: string | null;
+    reportCompletedAt: string | null;
+    sheetsCompletedAt: string | null;
+    sheetsStatus: string | null;
+    emailStatus: string | null;
+    emailSentAt: string | null;
+    payoutQuery: { health: string; checkedAt: string | null; lastError: string | null };
+  };
+  type PayoutRuntimeStatus = {
+    generatedAt: string;
+    reportsApi: { health: string; checkedAt: string | null; latencyMs: number | null; lastError: string | null };
+    groups: PayoutRuntimeGroup[];
+  };
 
   const fmtCurrency = (value: number | null | undefined) => {
     if (value == null || Number.isNaN(value)) return '—';
     try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(value); } catch { return `$${value.toFixed(2)}`; }
+  };
+
+  const statusTone = (status: string) => {
+    if (status === 'healthy' || status === 'sent') return { color: '#86efac', border: 'rgba(34,197,94,0.35)', background: 'rgba(34,197,94,0.09)' };
+    if (status === 'down' || status === 'failed') return { color: '#fca5a5', border: 'rgba(239,68,68,0.4)', background: 'rgba(239,68,68,0.09)' };
+    if (status === 'degraded' || status === 'retrying' || status === 'running' || status === 'processing' || status === 'sheets' || status === 'email' || status === 'queued') return { color: '#fde68a', border: 'rgba(245,158,11,0.4)', background: 'rgba(245,158,11,0.09)' };
+    return { color: '#cbd5e1', border: 'rgba(148,163,184,0.3)', background: 'rgba(148,163,184,0.07)' };
   };
 
   const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -160,6 +189,7 @@ import { api, fmtNumber, formatDateTime, loadCacheMeta, renderCacheSummaryCards,
     const [syncState, setSyncState] = useState(null as any);
     const [latestRun, setLatestRun] = useState(null as any);
     const [totalRows, setTotalRows] = useState(null as number | null);
+    const [runtimeStatus, setRuntimeStatus] = useState(null as PayoutRuntimeStatus | null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(null as string | null);
     const [message, setMessage] = useState(null as string | null);
@@ -204,8 +234,18 @@ import { api, fmtNumber, formatDateTime, loadCacheMeta, renderCacheSummaryCards,
       }
     };
 
+    const loadRuntimeStatus = async () => {
+      if (!teamId) return;
+      try {
+        const res = await api('yot', teamId, '/payouts/status') as PayoutRuntimeStatus;
+        setRuntimeStatus(res);
+      } catch {
+        setRuntimeStatus(null);
+      }
+    };
+
     const refreshAll = async () => {
-      await Promise.all([loadLocations(), loadMeta(), load()]);
+      await Promise.all([loadLocations(), loadMeta(), load(), loadRuntimeStatus()]);
     };
 
     const runSync = async () => {
@@ -229,6 +269,11 @@ import { api, fmtNumber, formatDateTime, loadCacheMeta, renderCacheSummaryCards,
     };
 
     useEffect(() => { if (teamId) { void refreshAll(); } else setLoading(false); }, [teamId, startDate, endDate, locationName]);
+    useEffect(() => {
+      if (!teamId) return;
+      const timer = window.setInterval(() => { void loadRuntimeStatus(); }, 30_000);
+      return () => window.clearInterval(timer);
+    }, [teamId]);
 
     const groupedPayouts = data?.rows?.length ? buildGroupedPayouts(data.rows, data.locationTotals || []) : [];
 
@@ -279,6 +324,48 @@ import { api, fmtNumber, formatDateTime, loadCacheMeta, renderCacheSummaryCards,
           h('button', { type: 'button', style: t.btnPrimary, onClick: () => { setStartDate(startDateInput); setEndDate(endDateInput); } }, 'Apply filters'),
           h('button', { type: 'button', style: t.btnGhost, onClick: () => { const day = yesterday(); setLocationName(''); setStartDateInput(day); setEndDateInput(day); setStartDate(day); setEndDate(day); } }, 'Reset to yesterday'),
           h('button', { type: 'button', style: t.btnGhost, disabled: !!busy, onClick: () => void runSync() }, busy === 'sync' ? 'Regenerating…' : 'Regenerate range')
+        )
+      ),
+      h('div', { style: t.card },
+        h('div', { className: 'flex items-start justify-between gap-2' },
+          h('div', null,
+            h('div', { className: 'text-sm font-medium', style: t.text }, 'Payout delivery status'),
+            h('div', { className: 'mt-1 text-xs', style: t.faint }, 'Live YOT Reports health and automatic delivery reconciliation. Refreshes every 30 seconds.')
+          ),
+          runtimeStatus && h('div', { className: 'text-xs', style: t.faint }, `Checked ${formatDateTime(runtimeStatus.generatedAt)}`)
+        ),
+        h('div', { className: 'mt-3', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.75rem' } },
+          (() => {
+            const apiStatus = runtimeStatus?.reportsApi;
+            const tone = statusTone(apiStatus?.health || 'unknown');
+            return h('div', { style: { border: `1px solid ${tone.border}`, background: tone.background, borderRadius: '10px', padding: '0.85rem' } },
+              h('div', { className: 'text-xs', style: t.faint }, 'YOT Reports API'),
+              h('div', { className: 'mt-1 text-sm font-semibold', style: { color: tone.color, textTransform: 'capitalize' } }, apiStatus?.health || 'Unknown'),
+              h('div', { className: 'mt-1 text-xs', style: t.faint }, apiStatus?.checkedAt ? `Last probe ${formatDateTime(apiStatus.checkedAt)}${apiStatus.latencyMs != null ? ` • ${fmtNumber(apiStatus.latencyMs)} ms` : ''}` : 'No endpoint probe recorded yet.'),
+              apiStatus?.lastError && h('div', { className: 'mt-2 text-xs', style: t.danger }, apiStatus.lastError.slice(0, 240))
+            );
+          })(),
+          ...(runtimeStatus?.groups || []).map((group: PayoutRuntimeGroup) => {
+            const tone = statusTone(group.phase);
+            const queryNote = group.payoutQuery?.health === 'degraded' ? ' • payout query degraded' : '';
+            const timing = group.emailSentAt
+              ? `Emailed ${formatDateTime(group.emailSentAt)}`
+              : group.nextRetryAt
+                ? `Next retry ${formatDateTime(group.nextRetryAt)}`
+                : `Updated ${formatDateTime(group.updatedAt)}`;
+            return h('div', { key: group.groupId, style: { border: `1px solid ${tone.border}`, background: tone.background, borderRadius: '10px', padding: '0.85rem' } },
+              h('div', { className: 'text-xs', style: t.faint }, `${group.groupLabel} payout${group.targetDate ? ` • ${group.targetDate}` : ''}`),
+              h('div', { className: 'mt-1 text-sm font-semibold', style: { color: tone.color } }, `${group.phaseLabel || group.phase}${queryNote}`),
+              h('div', { className: 'mt-1 text-xs', style: t.faint }, `${timing}${group.attempt > 0 ? ` • attempt ${fmtNumber(group.attempt)}` : ''}`),
+              (group.reportCompletedAt || group.sheetsStatus || group.emailStatus) && h('div', { className: 'mt-1 text-xs', style: t.faint }, [
+                group.reportCompletedAt ? `Report ready ${formatDateTime(group.reportCompletedAt)}` : null,
+                group.sheetsStatus ? `Sheets ${group.sheetsStatus}` : null,
+                group.emailStatus ? `Email ${group.emailStatus}` : null,
+              ].filter(Boolean).join(' • ')),
+              group.lastError && h('div', { className: 'mt-2 text-xs', style: t.danger }, group.lastError.slice(0, 240))
+            );
+          }),
+          !runtimeStatus && h('div', { style: { border: '1px solid rgba(148,163,184,0.3)', borderRadius: '10px', padding: '0.85rem', ...t.faint } }, 'No payout runtime status has been recorded yet.')
         )
       ),
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' } },

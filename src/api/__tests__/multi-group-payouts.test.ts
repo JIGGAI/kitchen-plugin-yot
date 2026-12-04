@@ -188,3 +188,18 @@ describe('GET /payouts/groups', () => {
     expect(res.data.groups).toHaveLength(listDisbursementGroups().length);
   });
 });
+
+describe('GET /payouts/status', () => {
+  it('returns safe unknown defaults before the reconciler has written state', async () => {
+    const res = (await handleRequest(
+      { method: 'GET', path: '/payouts/status', query: {}, headers: {}, body: null } as any,
+      { teamId: 'test-team' } as any,
+    )) as any;
+    expect(res.status).toBe(200);
+    expect(res.data.reportsApi.health).toBe('unknown');
+    expect(res.data.groups.map((group: any) => [group.groupId, group.phase])).toEqual([
+      ['corp', 'not-due'],
+      ['hmx-group', 'not-due'],
+    ]);
+  });
+});

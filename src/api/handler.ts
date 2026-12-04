@@ -28,6 +28,7 @@ import { syncPromotionUsageRange } from '../reports/sync-promotion-usage';
 import { syncRevenueFactsRangeFromDailyRevenueSummary } from '../reports/sync-revenue-facts';
 import { reportRegistry } from '../reports/report-registry';
 import { GROUP_CONFIGS, type DisbursementGroupConfig, type DisbursementGroupId } from '../disbursements/group-config';
+import { composePayoutRuntimeSummary } from '../disbursements/payout-runtime-status';
 import { createReportClient } from '../reports/client';
 import { rawForStorage, rawRetentionCutoff, trimAppointmentRaw } from './appointment-raw-retention';
 import type { KitchenPluginContext } from './types-kitchen';
@@ -4106,6 +4107,14 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
         })),
       },
     };
+  }
+
+  if (req.path === '/payouts/status' && req.method === 'GET') {
+    try {
+      return { status: 200, data: composePayoutRuntimeSummary(payoutExportDir()) };
+    } catch (error: any) {
+      return apiError(500, 'PAYOUT_STATUS_ERROR', error?.message || 'Failed to read payout runtime status');
+    }
   }
 
   if (req.path === '/payouts/sync' && req.method === 'POST') {

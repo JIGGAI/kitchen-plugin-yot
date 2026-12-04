@@ -6,6 +6,7 @@ const DEFAULT_POLL_DELAY_MS = 1500;
 // 200 polls * 1.5s = 5 minutes. The Telerik renderer can be slow when
 // multiple location blocks need to land in a single DSS / DRS document.
 const DEFAULT_MAX_POLLS = 200;
+const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 
 let lastRequestStartedAt = 0;
 
@@ -38,6 +39,9 @@ export type ReportClientOptions = {
   requestDelayMs?: number;
   pollDelayMs?: number;
   maxPolls?: number;
+  /** Hard ceiling for one HTTP request. Prevents a half-open YOT connection
+   *  from blocking the payout reconciler forever. */
+  requestTimeoutMs?: number;
 };
 
 export type ReportDocumentFormat = 'PDF' | 'CSV' | 'XLSX' | 'DOCX' | 'PPTX' | 'RTF' | 'IMAGE';
@@ -66,6 +70,7 @@ async function throttledFetch(
   url: string,
   init: RequestInit,
   requestDelayMs: number,
+  requestTimeoutMs: number,
 ): Promise<{ response: Response; buffer: Buffer; durationMs: number }> {
   const now = Date.now();
   const elapsed = now - lastRequestStartedAt;
@@ -73,10 +78,16 @@ async function throttledFetch(
   lastRequestStartedAt = Date.now();
 
   const startedAt = Date.now();
-  const response = await fetch(url, init);
-  const durationMs = Date.now() - startedAt;
-  const buffer = Buffer.from(await response.arrayBuffer());
-  return { response, buffer, durationMs };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`YOT report request timed out after ${requestTimeoutMs}ms`)), requestTimeoutMs);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const durationMs = Date.now() - startedAt;
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return { response, buffer, durationMs };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function createReportClient(config: YotConfig, options: ReportClientOptions = {}): ReportClient {
@@ -85,6 +96,7 @@ export function createReportClient(config: YotConfig, options: ReportClientOptio
   const requestDelayMs = options.requestDelayMs ?? REQUEST_DELAY_MS;
   const pollDelayMs = options.pollDelayMs ?? DEFAULT_POLL_DELAY_MS;
   const maxPolls = options.maxPolls ?? DEFAULT_MAX_POLLS;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const requestLog: ReportRequestRecord[] = [];
 
   async function ensureClientId(forceRefresh = false): Promise<string> {
@@ -96,7 +108,7 @@ export function createReportClient(config: YotConfig, options: ReportClientOptio
         'content-type': 'application/json',
       },
       body: JSON.stringify({}),
-    }, requestDelayMs);
+    }, requestDelayMs, requestTimeoutMs);
     requestLog.push({
       endpoint: '/clients',
       method: 'POST',
@@ -124,7 +136,7 @@ export function createReportClient(config: YotConfig, options: ReportClientOptio
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    }, requestDelayMs);
+    }, requestDelayMs, requestTimeoutMs);
     requestLog.push({
       endpoint,
       method,
@@ -176,7 +188,7 @@ export function createReportClient(config: YotConfig, options: ReportClientOptio
     const { response, buffer, durationMs } = await throttledFetch(url, {
       method: 'GET',
       headers: { accept: '*/*' },
-    }, requestDelayMs);
+    }, requestDelayMs, requestTimeoutMs);
     requestLog.push({
       endpoint,
       method: 'GET',
