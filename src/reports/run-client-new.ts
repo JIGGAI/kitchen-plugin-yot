@@ -10,6 +10,7 @@ import {
   type ClientNewRow,
   type ClientNewReferralAggregate,
 } from './reports/client-new';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -43,7 +44,7 @@ export async function runClientNewReport(options: RunClientNewOptions): Promise<
   };
   await client.getParameters(
     CLIENT_NEW_REPORT.reportType,
-    buildClientNewParameterDiscovery(params, config.apiKey),
+    buildClientNewParameterDiscovery(params, resolveYotKey(config, 'report')),
   );
   const instanceId = await client.createInstance(
     CLIENT_NEW_REPORT.reportType,

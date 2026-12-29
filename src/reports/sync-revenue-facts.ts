@@ -3,6 +3,7 @@ import { initializeDatabase } from '../db';
 import { createReportClient } from './client';
 import { reportRegistry } from './report-registry';
 import type { YotConfig } from '../types';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -273,7 +274,7 @@ export async function syncRevenueFactsFromDailyRevenueSummary(options: SyncReven
 
     const parameterDefinitions = await client.getParameters(
       reportRegistry.dailyRevenueSummary.reportType,
-      reportRegistry.dailyRevenueSummary.buildParameterDiscovery(params, config.apiKey),
+      reportRegistry.dailyRevenueSummary.buildParameterDiscovery(params, resolveYotKey(config, 'report')),
     );
     const instanceId = await client.createInstance(
       reportRegistry.dailyRevenueSummary.reportType,
@@ -353,7 +354,7 @@ export async function syncRevenueFactsFromDailyRevenueSummary(options: SyncReven
     try {
       const dssParamDefs = await client.getParameters(
         reportRegistry.dailySalesSummary.reportType,
-        reportRegistry.dailySalesSummary.buildParameterDiscovery(params, config.apiKey),
+        reportRegistry.dailySalesSummary.buildParameterDiscovery(params, resolveYotKey(config, 'report')),
       );
       const dssInstance = await client.createInstance(
         reportRegistry.dailySalesSummary.reportType,
@@ -408,7 +409,7 @@ export async function syncRevenueFactsFromDailyRevenueSummary(options: SyncReven
         };
         const totalsParamDefs = await client.getParameters(
           reportRegistry.dailySalesSummaryTotals.reportType,
-          reportRegistry.dailySalesSummaryTotals.buildParameterDiscovery(dayParams as any, config.apiKey),
+          reportRegistry.dailySalesSummaryTotals.buildParameterDiscovery(dayParams as any, resolveYotKey(config, 'report')),
         );
         const totalsInstance = await client.createInstance(
           reportRegistry.dailySalesSummaryTotals.reportType,

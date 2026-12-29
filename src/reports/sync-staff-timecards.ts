@@ -9,6 +9,7 @@ import {
   parseStaffTimecardSummaryWorkbook,
   type StaffTimecardSummaryShiftRow,
 } from './reports/staff-timecard-summary';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -110,7 +111,7 @@ async function fetchOneChunk(
 
   await client.getParameters(
     STAFF_TIMECARD_SUMMARY_REPORT.reportType,
-    buildStaffTimecardSummaryParameterDiscovery(params, config.apiKey),
+    buildStaffTimecardSummaryParameterDiscovery(params, resolveYotKey(config, 'report')),
   );
   const instanceId = await client.createInstance(
     STAFF_TIMECARD_SUMMARY_REPORT.reportType,

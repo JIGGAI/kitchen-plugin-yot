@@ -4,6 +4,7 @@ import type { YotConfig } from '../types';
 import { createReportClient } from './client';
 import { reportRegistry } from './report-registry';
 import type { StaffCashoutResult } from './reports/staff-cashout';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -101,7 +102,7 @@ export async function syncStaffCashoutFromReport(options: SyncStaffCashoutOption
       };
       const parameterDefinitions = await client.getParameters(
         reportRegistry.staffCashout.reportType,
-        reportRegistry.staffCashout.buildParameterDiscovery(dayParams, config.apiKey),
+        reportRegistry.staffCashout.buildParameterDiscovery(dayParams, resolveYotKey(config, 'report')),
       );
       const instanceId = await client.createInstance(
         reportRegistry.staffCashout.reportType,

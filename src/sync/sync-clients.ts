@@ -20,6 +20,7 @@ import { initializeDatabase } from '../db';
 import * as schema from '../db/schema';
 import { fetchClients } from '../drivers/yot-client';
 import type { YotConfig } from '../types';
+import { readYotKeyFields } from '../drivers/yot-keys';
 
 function cleanString(value: unknown): string | null {
   if (value == null) return null;
@@ -48,8 +49,9 @@ export function readYotConfig(teamId: string): YotConfig | null {
   if (!rows.length) return null;
   try {
     const parsed = JSON.parse(rows[0].value);
-    if (!parsed?.apiKey) return null;
-    return { apiKey: String(parsed.apiKey), baseUrl: parsed.baseUrl ? String(parsed.baseUrl) : undefined };
+    const keys = readYotKeyFields(parsed);
+    if (!keys) return null;
+    return { ...keys, baseUrl: parsed.baseUrl ? String(parsed.baseUrl) : undefined };
   } catch {
     return null;
   }

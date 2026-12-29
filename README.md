@@ -15,7 +15,7 @@ The Hair Mechanix dashboard is a lightweight front end. Every external integrati
 
 - **Source of truth:** You're On Time — all data ultimately belongs there
 - **Local cache (SQLite):** `clients`, `locations`, `appointments`, `sync_state`, `sync_runs`
-- **Config:** per-team API key stored in that team's YOT plugin DB under `plugin_config` (key: `yot`, value: `{ apiKey, baseUrl? }`)
+- **Config:** per-team API key stored in that team's YOT plugin DB under `plugin_config` (key: `yot`, value: `{ apiKey, exportApiKey?, reportKeySlot?, baseUrl? }`). `exportApiKey` is the optional YOT Export-type key for `/1/api/export/*` (falls back to `apiKey`). See [docs/yot-api-key-migration.md](docs/yot-api-key-migration.md) for the 2027-03-01 per-tool key switch
 - **Pull model:** dashboard hits `/api/plugins/yot/<resource>`, plugin serves from cache, periodic/manual sync refreshes from YOT
 - **Raw payload retention:** each appointment keeps the YOT payload it was built from for 90 days (`YOT_APPOINTMENT_RAW_RETENTION_DAYS`, `0` keeps it forever); older appointments keep every typed column but drop the payload, which is what keeps the database from growing without bound
 
@@ -25,8 +25,9 @@ The Hair Mechanix dashboard is a lightweight front end. Every external integrati
 |---|---|---|
 | GET | `/ping` | Check whether YOT is configured and whether the stored key validates |
 | GET | `/health` | Return cache counts, sync state, and team-scoped DB info |
+| GET | `/keys/health` | Non-secret key-slot diagnostic: which slot each request family uses and whether each is configured (never returns key material) |
 | GET | `/config` | Read stored YOT config from the team's YOT DB |
-| POST | `/config` | Save YOT config (`{ yot: { apiKey, baseUrl? } }`) |
+| POST | `/config` | Save YOT config (`{ yot: { apiKey, exportApiKey?, baseUrl?, … } }`). Replaces the whole `yot` object |
 | GET | `/business` | Fetch live business/account metadata from YOT |
 | GET | `/locations` | Read cached locations with search/active filters |
 | POST | `/locations/sync` | Pull and cache live locations from YOT |

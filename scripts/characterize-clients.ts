@@ -137,7 +137,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function readApiKey(): string {
+function readApiKeys(): { api: string; export: string } {
   const db = new Database(DB_PATH, { readonly: true });
   try {
     const row = db
@@ -146,11 +146,14 @@ function readApiKey(): string {
     if (!row?.value) {
       throw new Error(`No YOT config found for team ${TEAM_ID}`);
     }
-    const parsed = JSON.parse(row.value) as { apiKey?: unknown };
+    const parsed = JSON.parse(row.value) as { apiKey?: unknown; exportApiKey?: unknown };
     if (!parsed?.apiKey || typeof parsed.apiKey !== 'string') {
       throw new Error(`Invalid YOT config payload for team ${TEAM_ID}`);
     }
-    return parsed.apiKey;
+    // /1/api/export/* needs an Export-type key after YOT's 2027-03-01 cutoff;
+    // fall back to apiKey while exportApiKey is unset.
+    const exportKey = typeof parsed.exportApiKey === 'string' && parsed.exportApiKey ? parsed.exportApiKey : parsed.apiKey;
+    return { api: parsed.apiKey, export: exportKey };
   } finally {
     db.close();
   }
@@ -559,7 +562,8 @@ function logPhase(phase: string, detail = ''): void {
 
 async function main(): Promise<void> {
   logPhase('startup', 'reading api key');
-  const apiKey = readApiKey();
+  const keys = readApiKeys();
+  const apiKey = keys.api;
   const endpointStops: Array<{ endpoint: string; reason: string }> = [];
 
   logPhase('probeClientsPaging', 'start');
@@ -575,7 +579,7 @@ async function main(): Promise<void> {
   logPhase('probeActiveVariants', `done count=${activeVariants.length}`);
 
   logPhase('probeExportClients', 'start');
-  const exportClients = await probeExportClients(apiKey, endpointStops);
+  const exportClients = await probeExportClients(keys.export, endpointStops);
   logPhase('probeExportClients', `done count=${exportClients.length}`);
 
   logPhase('probeClientDetail', 'start');

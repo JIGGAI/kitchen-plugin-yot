@@ -49,6 +49,7 @@ import type {
   SyncRunRecord,
   YotConfig,
 } from '../types';
+import { readYotKeyFields, resolveYotKey, describeYotKeys } from '../drivers/yot-keys';
 
 // ── Location-name canonicalization ───────────────────────────────────────────
 // YOT sometimes records one physical shop under several names over time (the
@@ -152,6 +153,23 @@ function parsePagination(query: Record<string, string | undefined>, maxLimit = 5
  */
 const AGGREGATE_PAGE_LIMIT = 20000;
 
+/** Raw stored `yot` config (may lack apiKey). Only for non-secret diagnostics. */
+function readRawYotConfig(teamId: string): Partial<YotConfig> | null {
+  const { db } = initializeDatabase(teamId);
+  const rows = db
+    .select()
+    .from(schema.pluginConfig)
+    .where(and(eq(schema.pluginConfig.teamId, teamId), eq(schema.pluginConfig.key, 'yot')))
+    .all();
+  if (!rows.length) return null;
+  try {
+    const parsed = JSON.parse(rows[0].value);
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<YotConfig>) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readYotConfig(teamId: string): YotConfig | null {
   const { db } = initializeDatabase(teamId);
   const rows = db
@@ -162,8 +180,9 @@ function readYotConfig(teamId: string): YotConfig | null {
   if (!rows.length) return null;
   try {
     const parsed = JSON.parse(rows[0].value);
-    if (!parsed?.apiKey) return null;
-    return { apiKey: String(parsed.apiKey), baseUrl: parsed.baseUrl ? String(parsed.baseUrl) : undefined };
+    const keys = readYotKeyFields(parsed);
+    if (!keys) return null;
+    return { ...keys, baseUrl: parsed.baseUrl ? String(parsed.baseUrl) : undefined };
   } catch {
     return null;
   }
@@ -928,7 +947,7 @@ async function syncStaffWorkSummaryDay(
       locationId: null,
       staffId: null,
     };
-    const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+    const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
     const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
     const doc = await client.createDocument(inst, r.preferredFormat);
     await client.waitForDocument(inst, doc.documentId);
@@ -1007,7 +1026,7 @@ async function syncStaffPopularityDay(
       locationId: null,
       franchiseId: null,
     };
-    const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+    const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
     const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
     const doc = await client.createDocument(inst, r.preferredFormat);
     await client.waitForDocument(inst, doc.documentId);
@@ -2134,7 +2153,7 @@ export async function syncMonthlyRevenueMonth(
   };
   const client = createReportClient(config);
   const r = reportRegistry.dailySalesSummaryTotals;
-  const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+  const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
   const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
   const doc = await client.createDocument(inst, r.preferredFormat);
   await client.waitForDocument(inst, doc.documentId);
@@ -2199,6 +2218,17 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
     if (!config) return { status: 200, data: { ok: true, yotConfigured: false } };
     const result = await ping(config);
     return { status: 200, data: { ok: true, yotConfigured: true, yot: result } };
+  }
+
+  // Non-secret YOT key-slot diagnostic (ticket 0496: per-tool keys before the
+  // 2027-03-01 business-key cutoff). Reports which slot each request family
+  // uses and whether each slot is configured — never any key material.
+  if (req.path === '/keys/health' && req.method === 'GET') {
+    try {
+      return { status: 200, data: describeYotKeys(readRawYotConfig(teamId)) };
+    } catch (error: any) {
+      return apiError(500, 'DATABASE_ERROR', 'Failed to read YOT key configuration');
+    }
   }
 
   if (req.path === '/health' && req.method === 'GET') {
@@ -2465,7 +2495,7 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
       };
       const client = createReportClient(config);
       const r = reportRegistry.monthlyPerformanceSummary;
-      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
       const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
       const doc = await client.createDocument(inst, r.preferredFormat);
       await client.waitForDocument(inst, doc.documentId);
@@ -2640,7 +2670,7 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
       const params = { startDateIso: `${startDate}T00:00:00`, endDateIso: `${endDate}T00:00:00`, organisationId, locationId: null, staffId: null };
       const client = createReportClient(config);
       const r = reportRegistry.dayOfWeekSummary;
-      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
       const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
       const doc = await client.createDocument(inst, r.preferredFormat);
       await client.waitForDocument(inst, doc.documentId);
@@ -2718,7 +2748,7 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
       };
       const client = createReportClient(config);
       const r = reportRegistry.monthlyPerformanceSummary;
-      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
       const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
       const doc = await client.createDocument(inst, r.preferredFormat);
       await client.waitForDocument(inst, doc.documentId);
@@ -3101,7 +3131,7 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
       };
       const client = createReportClient(config);
       const r = reportRegistry.staffPerformance;
-      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, config.apiKey));
+      const defs = await client.getParameters(r.reportType, r.buildParameterDiscovery(params, resolveYotKey(config, 'report')));
       const inst = await client.createInstance(r.reportType, r.buildInstanceParams(params));
       const doc = await client.createDocument(inst, r.preferredFormat);
       await client.waitForDocument(inst, doc.documentId);

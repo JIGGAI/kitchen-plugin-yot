@@ -3,6 +3,7 @@ import { initializeDatabase } from '../db';
 import { createReportClient } from './client';
 import { reportRegistry } from './report-registry';
 import type { YotConfig } from '../types';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -204,7 +205,7 @@ async function syncPromotionUsage(startDateIso: string, endDateIso: string, opti
 
     const parameterDefinitions = await client.getParameters(
       reportRegistry.promotionUsage.reportType,
-      reportRegistry.promotionUsage.buildParameterDiscovery(params, config.apiKey),
+      reportRegistry.promotionUsage.buildParameterDiscovery(params, resolveYotKey(config, 'report')),
     );
     const instanceId = await client.createInstance(
       reportRegistry.promotionUsage.reportType,

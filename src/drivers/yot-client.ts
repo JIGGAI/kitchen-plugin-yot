@@ -2,6 +2,7 @@
 // Auth + endpoints confirmed 2026-04-21 against a real Hair Mechanix key.
 
 import type { YotConfig } from '../types';
+import { resolveYotKeyForPath } from './yot-keys';
 
 const DEFAULT_BASE_URL = 'https://api2.youreontime.com';
 const API_PREFIX = '/1/api';
@@ -10,7 +11,7 @@ function resolveBaseUrl(config: YotConfig): string {
   return String(config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
 }
 
-async function yotFetch(config: YotConfig, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+export async function yotFetch(config: YotConfig, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
   const rel = path.startsWith('/') ? path : '/' + path;
   const prefixed = rel.startsWith(API_PREFIX) ? rel : `${API_PREFIX}${rel}`;
   const url = `${resolveBaseUrl(config)}${prefixed}`;
@@ -26,7 +27,8 @@ async function yotFetch(config: YotConfig, path: string, init: RequestInit & { t
       signal: controller?.signal,
       headers: {
         accept: 'application/json',
-        APIKey: config.apiKey,
+        // /1/api/export/* → Export-type key (falls back to apiKey); everything else → API key.
+        APIKey: resolveYotKeyForPath(config, prefixed),
         ...(rest.headers || {}),
       },
     });
