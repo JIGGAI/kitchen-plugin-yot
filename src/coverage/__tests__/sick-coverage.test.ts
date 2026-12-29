@@ -62,6 +62,45 @@ describe('parseRosterHtml — sick cell variants (0495)', () => {
     expect(one(`9:00 AM to<br/>5:00 PM<br/>Front desk`).status).toBe('scheduled');
   });
 
+  // QA (0495, 2026-12-29): incidental notes and class names that merely
+  // contain an absence-like substring must never drop a real shift.
+  const keepShift: Array<[string, string]> = [
+    ['note "Will cover front"', `9:00 AM to<br/>5:00 PM Will cover front`],
+    ['note "Training w/ Jill"', `9:00 AM to<br/>5:00 PM Training w/ Jill`],
+    ['note "Fill in"', `9:00 AM to<br/>5:00 PM Fill in`],
+    ['note "Family color event"', `9:00 AM to<br/>5:00 PM Family color event`],
+    ['note "Off at 3"', `9:00 AM to<br/>5:00 PM Off at 3`],
+    ['note "Personal client"', `9:00 AM to<br/>5:00 PM Personal client`],
+    ['note "Out front"', `9:00 AM to<br/>5:00 PM Out front`],
+    ['note "Sick kid coverage for Amy"', `9:00 AM to<br/>5:00 PM Sick kid coverage for Amy`],
+    ['span class="text-centered"', `9:00 AM to<br/>5:00 PM <span class="text-centered">Lead</span>`],
+    ['span class="covered"', `<div class="colored">9:00 AM to<br/>5:00 PM</div><span class="covered">x</span>`],
+    ['span class="bored-label"', `9:00 AM to<br/>5:00 PM <span class="bored-label">Lead</span>`],
+  ];
+  for (const [label, inner] of keepShift) {
+    it(`keeps the shift for ${label}`, () => {
+      const e = one(inner);
+      expect(e.status).toBe('scheduled');
+      expect(e.startsAt).toBe(`${DATE}T09:00:00`);
+      expect(e.endsAt).toBe(`${DATE}T17:00:00`);
+    });
+  }
+
+  const extraAbsent: Array<[string, string, string]> = [
+    ['rgb() red label', `9:00 AM to<br/>5:00 PM <span style="color: rgb(255,0,0)">Sick</span>`, 'Sick'],
+    ['<font color=red>', `9:00 AM to<br/>5:00 PM <font color="red">Sick</font>`, 'Sick'],
+    ['class token "absent"', `9:00 AM to<br/>5:00 PM <span class="label absent">Out</span>`, 'Out'],
+    ['plain "Called Out"', `9:00 AM to<br/>5:00 PM<br/>Called Out`, 'Called Out'],
+    ['plain "PTO"', `9:00 AM to<br/>5:00 PM PTO`, 'PTO'],
+  ];
+  for (const [label, inner, reason] of extraAbsent) {
+    it(`classifies ${label} as absent`, () => {
+      const e = one(inner);
+      expect(e.status).toBe('absent');
+      expect(e.reason).toBe(reason);
+    });
+  }
+
   it('still classifies a holiday beside a time as holiday', () => {
     expect(one(`9:00 AM to<br/>5:00 PM<br/><span style='color:red'>Holiday</span>`).status).toBe('holiday');
   });

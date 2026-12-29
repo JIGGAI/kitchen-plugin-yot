@@ -54,12 +54,21 @@ const TIME_RANGE_RE = /(\d{1,2}):(\d{2})\s*(AM|PM)\s*to\s*(?:<br\s*\/?>)?\s*(\d{
 
 // Labels that mean one stylist is out for the day even when YOT still prints
 // their rostered shift time next to the label (e.g. "9:00 AM to 5:00 PM" +
-// red "Sick"). Matched case-insensitively against the cell text left over
-// after the time range is removed. Any red-styled label also counts, since
-// that is how YOT marks per-stylist exceptions.
-export const ABSENCE_REASON_RE =
-  /sick|ill\b|no[\s-]*show|call(?:ed)?[\s-]*(?:in|out|off)|absent|time[\s-]*off|\bleave\b|vacation|\bpto\b|personal|bereavement|family|emergency|unavailable|\bout\b|\boff\b/i;
-const RED_LABEL_RE = /<(?:span|font|b|strong|div)[^>]*(?:color\s*[:=]\s*['"]?\s*(?:red|#f00\b|#ff0000)|class=['"][^'"]*(?:red|absent|sick|danger)[^'"]*['"])[^>]*>([\s\S]*?)<\//gi;
+// red "Sick"). Plain (unstyled) text only counts when the WHOLE leftover text
+// after the time range is one of these labels, so an incidental note such as
+// "Will cover front", "Off at 3" or "Family color event" never drops a shift.
+export const ABSENCE_LABEL_RE =
+  /^(?:(?:called?|call)[\s-]*(?:in|out|off)(?:[\s-]*sick)?|sick(?:[\s-]*(?:day|leave|call))?|out[\s-]*sick|ill|no[\s-]*show|absent|time[\s-]*off|day[\s-]*off|pto|vacation|bereavement|(?:on[\s-]*)?leave|unavailable)$/i;
+// A red-styled label is how YOT marks per-stylist exceptions. Red is matched
+// on the inline color (red, #f00, #ff0000, rgb(255,0,0)) or on whole class
+// tokens (red / absent / sick / danger), never on a substring such as
+// "text-centered" or "covered".
+const RED_COLOR = String.raw`(?:red\b|#f00\b|#ff0000\b|rgba?\(\s*255\s*,\s*0\s*,\s*0\b)`;
+const RED_CLASS_TOKEN = String.raw`(?:red|absent|sick|danger|text-danger|text-red)`;
+const RED_LABEL_RE = new RegExp(
+  String.raw`<(?:span|font|b|strong|div)\b[^>]*?(?:color\s*[:=]\s*['"]?\s*${RED_COLOR}|class\s*=\s*['"](?:[^'"]*\s)?${RED_CLASS_TOKEN}(?=[\s'"])[^'"]*['"])[^>]*>([\s\S]*?)<\/`,
+  'gi',
+);
 
 function pad2(n: number): string { return String(n).padStart(2, '0'); }
 
@@ -94,7 +103,8 @@ function visibleText(html: string): string {
 /**
  * For a cell that carries a shift time, return the absence reason printed
  * beside it (if any). A red-styled label is always an exception; plain text
- * must look like an absence so an incidental note never drops a real shift.
+ * must be an absence label on its own so an incidental note never drops a
+ * real shift.
  */
 function absenceReasonBesideShift(decoded: string, timeRange: string): string | undefined {
   const rest = decoded.replace(timeRange, ' ');
@@ -102,8 +112,8 @@ function absenceReasonBesideShift(decoded: string, timeRange: string): string | 
     const label = visibleText(m[1] ?? '');
     if (label) return label;
   }
-  const leftover = visibleText(rest);
-  if (leftover && ABSENCE_REASON_RE.test(leftover)) return leftover;
+  const leftover = visibleText(rest).replace(/^[\s:;,.\-–—()]+|[\s:;,.\-–—()!]+$/g, '');
+  if (leftover && ABSENCE_LABEL_RE.test(leftover)) return leftover;
   return undefined;
 }
 
