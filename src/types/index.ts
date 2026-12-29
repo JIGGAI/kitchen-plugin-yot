@@ -2,7 +2,12 @@
 // These are dashboard-facing and intentionally flatter than raw YOT payloads.
 
 export interface YotConfig {
+  /** API-type key (booking/data /1/api/*). Until YOT's 2027-03-01 cutoff this may still be the legacy business key. */
   apiKey: string;
+  /** Optional Export-type key for /1/api/export/*. Falls back to apiKey when unset. */
+  exportApiKey?: string;
+  /** Which slot the report server's `Key` parameter uses. Defaults to 'api'. */
+  reportKeySlot?: 'api' | 'export';
   baseUrl?: string;  // defaults to https://api2.youreontime.com
   /**
    * Cookie header value for the YOT MVC web app at https://app.youreontime.com.

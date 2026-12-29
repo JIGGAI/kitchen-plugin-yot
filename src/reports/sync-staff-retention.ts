@@ -16,6 +16,7 @@ import {
   type StaffRetentionRow,
   type RetentionMetric,
 } from './reports/staff-retention-day';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -90,7 +91,7 @@ export async function syncStaffRetention(
   console.log(`[sync-staff-retention] ${startDate} → ${endDate}`);
   await client.getParameters(
     STAFF_RETENTION_DAY_REPORT.reportType,
-    buildStaffRetentionDayParameterDiscovery(params, config.apiKey),
+    buildStaffRetentionDayParameterDiscovery(params, resolveYotKey(config, 'report')),
   );
   const instanceId = await client.createInstance(
     STAFF_RETENTION_DAY_REPORT.reportType,

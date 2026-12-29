@@ -6,6 +6,7 @@ import { reportRegistry } from './report-registry';
 import type { StaffCashoutResult } from './reports/staff-cashout';
 import { parseStaffCashoutCsv } from './reports/staff-cashout-csv';
 import { isXlsxRenderingUnavailable } from './render-fallback';
+import { resolveYotKey } from '../drivers/yot-keys';
 
 type SqliteDb = ReturnType<typeof initializeDatabase>['sqlite'];
 
@@ -49,7 +50,7 @@ export async function runStaffCashoutReport(options: RunStaffCashoutOptions): Pr
 
   const parameterDefinitions = await client.getParameters(
     reportRegistry.staffCashout.reportType,
-    reportRegistry.staffCashout.buildParameterDiscovery(params, config.apiKey),
+    reportRegistry.staffCashout.buildParameterDiscovery(params, resolveYotKey(config, 'report')),
   );
   const instanceId = await client.createInstance(
     reportRegistry.staffCashout.reportType,
