@@ -48,7 +48,27 @@ export const CLOSURE_REASON_RE =
   /holiday|memorial|christmas|thanksgiving|new year|labor|independ|july\s*4|closed|easter/i;
 
 const ENTRY_RE = /<a\s+class="change_staff_day_schedule"[^>]*?data-id="(\d+)"[^>]*?data-name="([^"]*)"[^>]*?data-day="(\d+)"[^>]*?data-month="(\d+)"[^>]*?data-year="(\d+)"[^>]*>([\s\S]*?)(?:<\/a>|<\/td>)/g;
-const TIME_RANGE_RE = /(\d{1,2}):(\d{2})\s*(AM|PM)\s*to\s*<br\s*\/?>\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i;
+// The <br/> between the two times is optional: some cells render the range
+// on one line ("9:00 AM to 5:00 PM"), notably when a reason label follows it.
+const TIME_RANGE_RE = /(\d{1,2}):(\d{2})\s*(AM|PM)\s*to\s*(?:<br\s*\/?>)?\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i;
+
+// Labels that mean one stylist is out for the day even when YOT still prints
+// their rostered shift time next to the label (e.g. "9:00 AM to 5:00 PM" +
+// red "Sick"). Plain (unstyled) text only counts when the WHOLE leftover text
+// after the time range is one of these labels, so an incidental note such as
+// "Will cover front", "Off at 3" or "Family color event" never drops a shift.
+export const ABSENCE_LABEL_RE =
+  /^(?:(?:called?|call)[\s-]*(?:in|out|off)(?:[\s-]*sick)?|sick(?:[\s-]*(?:day|leave|call))?|out[\s-]*sick|ill|no[\s-]*show|absent|time[\s-]*off|day[\s-]*off|pto|vacation|bereavement|(?:on[\s-]*)?leave|unavailable)$/i;
+// A red-styled label is how YOT marks per-stylist exceptions. Red is matched
+// on the inline color (red, #f00, #ff0000, rgb(255,0,0)) or on whole class
+// tokens (red / absent / sick / danger), never on a substring such as
+// "text-centered" or "covered".
+const RED_COLOR = String.raw`(?:red\b|#f00\b|#ff0000\b|rgba?\(\s*255\s*,\s*0\s*,\s*0\b)`;
+const RED_CLASS_TOKEN = String.raw`(?:red|absent|sick|danger|text-danger|text-red)`;
+const RED_LABEL_RE = new RegExp(
+  String.raw`<(?:span|font|b|strong|div)\b[^>]*?(?:color\s*[:=]\s*['"]?\s*${RED_COLOR}|class\s*=\s*['"](?:[^'"]*\s)?${RED_CLASS_TOKEN}(?=[\s'"])[^'"]*['"])[^>]*>([\s\S]*?)<\/`,
+  'gi',
+);
 
 function pad2(n: number): string { return String(n).padStart(2, '0'); }
 
@@ -76,18 +96,46 @@ function decodeInner(raw: string): string {
     .replace(/&#39;/g, "'");
 }
 
+function visibleText(html: string): string {
+  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * For a cell that carries a shift time, return the absence reason printed
+ * beside it (if any). A red-styled label is always an exception; plain text
+ * must be an absence label on its own so an incidental note never drops a
+ * real shift.
+ */
+function absenceReasonBesideShift(decoded: string, timeRange: string): string | undefined {
+  const rest = decoded.replace(timeRange, ' ');
+  for (const m of rest.matchAll(RED_LABEL_RE)) {
+    const label = visibleText(m[1] ?? '');
+    if (label) return label;
+  }
+  const leftover = visibleText(rest).replace(/^[\s:;,.\-–—()]+|[\s:;,.\-–—()!]+$/g, '');
+  if (leftover && ABSENCE_LABEL_RE.test(leftover)) return leftover;
+  return undefined;
+}
+
 function classifyAndExtract(inner: string, date: string): { status: RosterStatus; startsAt: string | null; endsAt: string | null; reason?: string } {
   const decoded = decodeInner(inner);
   // Visible text with tags stripped + whitespace collapsed, e.g.
   // "<span style='color:red'>Sick</span>" → "Sick". Used to detect closure
   // labels and to carry the absence reason.
-  const text = decoded.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = visibleText(decoded);
   // Store-wide closure label (Holiday, Memorial Day, …) wins over a time match
   // (a holiday cell sometimes carries both).
   if (CLOSURE_REASON_RE.test(text)) {
     return { status: 'holiday', startsAt: null, endsAt: null };
   }
   const match = decoded.match(TIME_RANGE_RE);
+  // A sick / no-show label wins over the shift time: YOT can keep printing
+  // the rostered hours next to the red reason, and counting that cell as
+  // 'scheduled' put a sick stylist back into the day's coverage (0495).
+  if (match) {
+    const reason = absenceReasonBesideShift(decoded, match[0]);
+    if (reason) return { status: 'absent', startsAt: null, endsAt: null, reason };
+  }
   if (match) {
     const start = to24h(Number(match[1]), Number(match[2]), match[3]);
     const end = to24h(Number(match[4]), Number(match[5]), match[6]);
@@ -130,4 +178,18 @@ export function scheduledOnly(entries: RosterEntry[]): Array<RosterEntry & { sta
   return entries.filter((e): e is RosterEntry & { startsAt: string; endsAt: string } =>
     e.status === 'scheduled' && !!e.startsAt && !!e.endsAt,
   );
+}
+
+/**
+ * The shifts that actually staff the floor on a day: `scheduled` entries for
+ * stylists who are not also marked absent on that same date. YOT can list a
+ * stylist on more than one row (e.g. a split shift), so one row may keep the
+ * shift time while another carries the sick label; the absence wins. Every
+ * coverage count (slot math, 10-day grid, drill-down) must use this so the
+ * three views agree.
+ */
+export function workingShifts(entries: RosterEntry[]): Array<RosterEntry & { startsAt: string; endsAt: string }> {
+  const absent = new Set<string>();
+  for (const e of entries) if (e.status === 'absent') absent.add(`${e.stylistId}|${e.date}`);
+  return scheduledOnly(entries).filter((e) => !absent.has(`${e.stylistId}|${e.date}`));
 }

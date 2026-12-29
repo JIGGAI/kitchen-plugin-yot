@@ -11,7 +11,7 @@ import { initializeDatabase } from '../db';
 import * as schema from '../db/schema';
 import type { YotConfig } from '../types';
 import { fetchLocationRosterHtml, withAutoLogin } from '../drivers/yot-mvc-client';
-import { parseRosterHtml, scheduledOnly, type RosterEntry } from './parse-roster-html';
+import { parseRosterHtml, workingShifts, type RosterEntry } from './parse-roster-html';
 import { computeCoverageSlots, aggregateLightWindows } from './compute';
 import { resolveBusinessHoursForDate, type BusinessHoursSchedule } from './business-hours';
 import {
@@ -389,7 +389,8 @@ export function buildCoverageDayFact(input: {
   // `closed` includes !businessHours; this guard only makes that relationship
   // explicit to TypeScript before the slot calculator's non-null input.
   if (!input.businessHours) throw new Error('Open coverage day is missing business hours');
-  const scheduled = scheduledOnly(input.rosterEntries)
+  // Sick / absent stylists never count toward the day's coverage (0495).
+  const scheduled = workingShifts(input.rosterEntries)
     .map((entry) => ({ stylistId: entry.stylistId, startsAt: entry.startsAt, endsAt: entry.endsAt }));
   const slots = computeCoverageSlots({
     date: input.date,
