@@ -5525,10 +5525,15 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
           const parsed = JSON.parse(r.rostered_payload) as {
             rows?: Array<{ stylistId?: string; status?: string }>;
           };
+          // A stylist marked absent (sick, no-show, …) on this date is not
+          // on the floor even if another row still carries a shift (0495).
           const scheduled = new Set<string>();
+          const absent = new Set<string>();
           for (const row of parsed.rows ?? []) {
             if (row.status === 'scheduled' && row.stylistId) scheduled.add(row.stylistId);
+            if (row.status === 'absent' && row.stylistId) absent.add(row.stylistId);
           }
+          for (const id of absent) scheduled.delete(id);
           rosteredStylists = scheduled.size;
         } catch { /* leave 0 */ }
       }
@@ -5790,8 +5795,12 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
         return parsed.rows ?? [];
       } catch { return []; }
     })();
+    // A stylist with an absent row for the day is out even if another row
+    // still carries a shift time — the absence wins, matching the slot math
+    // and the 10-day grid (0495).
+    const absentIds = new Set(rosterRows.filter((r) => r.status === 'absent' && r.stylistId).map((r) => r.stylistId as string));
     const scheduledRosterRows = rosterRows.filter((r): r is Required<Pick<RosterRow, 'stylistId' | 'startsAt' | 'endsAt'>> & RosterRow =>
-      r.status === 'scheduled' && !!r.stylistId && !!r.startsAt && !!r.endsAt
+      r.status === 'scheduled' && !!r.stylistId && !!r.startsAt && !!r.endsAt && !absentIds.has(r.stylistId)
     );
     // Per-stylist absences (called in sick, no-show, …): scheduled-but-out rows
     // YOT marks with a red reason label and no shift time. Surfaced in the grid
