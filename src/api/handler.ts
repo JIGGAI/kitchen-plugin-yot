@@ -5457,6 +5457,8 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
     const { holidaysByDate } = await import('../coverage/sync-holidays');
     const { attachHolidayToCells } = await import('./coverage-holiday');
     const { isUnderCover } = await import('./coverage-threshold');
+    const { classifyAbsenceReason, cleanStaffName } = await import('./staff-attendance');
+    type AbsenceKind = NonNullable<ReturnType<typeof classifyAbsenceReason>>;
 
     type ActualRow = { locationId: string; date: string; stylists: number };
     const actualRows = sqlite.prepare(
@@ -5502,6 +5504,9 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
       cachedRequired: number | null;
       cachedAverageDailyAppts: number | null;
       cachedClosed: boolean;
+      // Call-outs (sick, no-show, other) for this day, one per stylist, so the
+      // 10-day grid and Coverage Notes tile can flag them (0497).
+      absent: Array<{ name: string; reason: string; kind: AbsenceKind }>;
     };
     const cacheByLocDate = new Map<string, Map<string, DayMeta>>();
     for (const r of cacheRows) {
@@ -5550,10 +5555,11 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
         } catch { /* leave defaults */ }
       }
       let rosteredStylists = 0;
+      const absentList: DayMeta['absent'] = [];
       if (r.rostered_payload) {
         try {
           const parsed = JSON.parse(r.rostered_payload) as {
-            rows?: Array<{ stylistId?: string; status?: string }>;
+            rows?: Array<{ stylistId?: string; stylistName?: string; status?: string; reason?: string }>;
           };
           // A stylist marked absent (sick, no-show, …) on this date is not
           // on the floor even if another row still carries a shift (0495).
@@ -5565,11 +5571,23 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
           }
           for (const id of absent) scheduled.delete(id);
           rosteredStylists = scheduled.size;
+          // First reason per stylist wins, as in /coverage/day-schedule.
+          // Closure labels ("Memorial Day", "Closed") are not call-outs.
+          const seen = new Set<string>();
+          for (const row of parsed.rows ?? []) {
+            if (row.status !== 'absent' || !row.stylistId || seen.has(row.stylistId)) continue;
+            seen.add(row.stylistId);
+            const reason = (row.reason || 'Out').trim() || 'Out';
+            const kind = classifyAbsenceReason(row.reason);
+            if (!kind) continue;
+            absentList.push({ name: cleanStaffName(row.stylistName) || `Stylist ${row.stylistId}`, reason, kind });
+          }
+          absentList.sort((a, b) => a.name.localeCompare(b.name));
         } catch { /* leave 0 */ }
       }
       let byDate = cacheByLocDate.get(r.locationId);
       if (!byDate) { byDate = new Map(); cacheByLocDate.set(r.locationId, byDate); }
-      byDate.set(r.date, { lightHours, peakStylists, rosteredStylists, cachedRequired, cachedAverageDailyAppts, cachedClosed });
+      byDate.set(r.date, { lightHours, peakStylists, rosteredStylists, cachedRequired, cachedAverageDailyAppts, cachedClosed, absent: absentList });
     }
 
     // Enumerate every day in the window once so we know what columns to emit.
@@ -5662,9 +5680,18 @@ export async function handleRequest(req: PluginRequest, _ctx: KitchenPluginConte
           : (stylistsByDate.get(date) ?? 0);
         const lightHours = meta?.lightHours ?? 0;
         const underCover = isUnderCover(lightHours);
-        return { date, stylists, appts, required, lightHours, underCover, closed: false, hasRoster: !!meta };
+        // Only open days carry call-outs; the field is omitted when nobody is out.
+        const absentOut = meta?.absent.length ? { absent: meta.absent } : {};
+        return { date, stylists, appts, required, lightHours, underCover, closed: false, hasRoster: !!meta, ...absentOut };
       });
-      return { locationId, days: attachHolidayToCells(out, holidaysByDate(sqlite, teamId, days, locationId)) };
+      // A holiday closes the shop, so it carries no call-out marker.
+      const withHolidays = attachHolidayToCells(out, holidaysByDate(sqlite, teamId, days, locationId))
+        .map((cell) => {
+          if (!cell.holiday || !('absent' in cell)) return cell;
+          const { absent: _dropped, ...rest } = cell;
+          return rest;
+        });
+      return { locationId, days: withHolidays };
     });
 
     // Mirror the daily heatmap's isRowInactive filter: drop locations where
